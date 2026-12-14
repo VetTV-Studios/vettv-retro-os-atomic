@@ -105,16 +105,20 @@ elif gate == "passed":
     if removed: comm.append("comment removed: " + " | ".join(removed))
     if not comm: comm.append("comments unchanged")
     chk("env diff vs vettv.3 (358fa4a) is only GATE pending->passed", not diffs, ("; ".join(diffs) if diffs else "only DOSBOX_X_GATE pending->passed") + "; " + "; ".join(comm))
-    # Naomi/Priya/Faye vettv.5 passed-path checks
+    # Passed-path checks (vettv.5 onward)
     ov = d("12-flatpak-override")
     open(os.path.join(O, "flatpak-override-show.txt"), "w").write(ov)
+    # Flatpak prints the home token as given; accept the 1.0 ~/Games spelling
+    # (matches /etc/skel) and the pre-1.0 ~/games spelling.
+    games_ok = "~/Games:ro" in ov or "~/games:ro" in ov
     paths = [
         "/srv/games:ro",
-        "~/games:ro",
         "/opt/vettv-h2h:ro",
         "~/.local/state/vettv-h2h:create",
     ]
     missing = [x for x in paths if x not in ov]
+    if not games_ok:
+        missing.append("~/Games:ro")
     chk("overrides list all four paths (state is ~/.local/state/vettv-h2h:create)",
         bool(ov) and not missing and "~/.local/state/vettv-h2h:create" in ov and "xdg-state/vettv-h2h" not in ov,
         ("missing: " + ", ".join(missing) if missing else "all four present") + "; raw in flatpak-override-show.txt")
@@ -183,25 +187,25 @@ elif gate == "passed":
     chk("flatpak run com.dosbox_x.DOSBox-X --version exits 0 as qatest and prints 2026.08.31",
         ver_ok, f"method: {method or '?'}; command: {cmd_line or inner_cmd or '(missing)'}; {id_line or 'id missing'}; {home or 'HOME missing'}; exit: {exit_code or '(missing)'}; " + ((body.splitlines()[0] if body else "no output")))
     open(os.path.join(O, "flatpak-mask.txt"), "w").write(msk)
-    # Image diff vs vettv.4 (155292f): only the override path line and VETTV_REV 4->5.
-    V4 = "155292fc52df9a835e3eb53b77ea8d5f786bed27"
+    # Pin guard vs vettv.5 (0fac1f0, last pre-1.0 image): the Flathub pins file
+    # must not drift. Comment lines may change; no KEY=VALUE line may. The full
+    # image diff is saved as evidence only -- 1.0 legitimately changes the image.
+    V5 = "0fac1f06f1c25028b0c0f4ef0ca065fd1295e418"  # "version -vettv.5"
+    PINS = "system_files/usr/share/vettv/flatpak-pins.env"
     root = os.path.abspath(os.path.join(os.path.dirname(__file__), "../.."))
     try:
         import subprocess
         img = subprocess.check_output(["git", "-C", root, "rev-list", "-1", "HEAD", "--", "system_files", ".github/workflows/build.yml"], text=True).strip()
-        diff = subprocess.check_output(["git", "-C", root, "diff", f"{V4}..{img or 'HEAD'}", "--", "system_files", "build.yml", ".github/workflows/build.yml"], text=True, errors="replace")
+        diff = subprocess.check_output(["git", "-C", root, "diff", f"{V5}..{img or 'HEAD'}", "--", "system_files", ".github/workflows/build.yml"], text=True, errors="replace")
+        old_pins = subprocess.check_output(["git", "-C", root, "show", f"{V5}:{PINS}"], text=True, errors="replace")
+        new_pins = open(os.path.join(root, PINS)).read()
+        kv = lambda t: dict(l.split("=", 1) for l in t.splitlines() if "=" in l and not l.lstrip().startswith("#"))
+        pin_diffs = [k for k in sorted(set(kv(old_pins)) | set(kv(new_pins))) if kv(old_pins).get(k) != kv(new_pins).get(k)]
     except Exception as e:
-        img, diff = "", f"git diff failed: {e}"
-    open(os.path.join(O, "image-diff-vs-vettv.4.txt"), "w").write(diff)
-    files = re.findall(r"^diff --git a/(\S+) b/\S+", diff, re.M)
-    allowed = {".github/workflows/build.yml", "system_files/usr/libexec/vettv/vettv-dosbox-x-flatpak"}
-    minus = [l[1:].strip() for l in diff.splitlines() if l.startswith("-") and not l.startswith("---")]
-    plus = [l[1:].strip() for l in diff.splitlines() if l.startswith("+") and not l.startswith("+++")]
-    want_minus = {'VETTV_REV: "4"', "--filesystem=/opt/vettv-h2h:ro --filesystem=xdg-state/vettv-h2h:create $APP"}
-    want_plus = {'VETTV_REV: "5"', "--filesystem=/opt/vettv-h2h:ro --filesystem=~/.local/state/vettv-h2h:create $APP"}
-    diff_ok = set(files) == allowed and set(minus) == want_minus and set(plus) == want_plus
-    chk("image diff vs vettv.4 (155292f) is only the override line and version",
-        diff_ok, f"commit {img[:12] or '?'}; files={files}; -{minus} +{plus}; saved image-diff-vs-vettv.4.txt")
+        img, diff, pin_diffs = "", f"git diff failed: {e}", [f"error: {e}"]
+    open(os.path.join(O, "image-diff-vs-vettv.5.txt"), "w").write(diff)
+    chk("flatpak pins unchanged vs vettv.5 (0fac1f0)",
+        not pin_diffs, f"commit {img[:12] or '?'}; changed keys: {pin_diffs or 'none'}; full diff saved image-diff-vs-vettv.5.txt")
 else:
     chk("DOSBOX_X_GATE is pending or passed", False, gate or "missing from on-image env")
 out = "\n".join(L) + f"\n{'ALL PASS' if not bad else str(bad) + ' FAIL'}\n"

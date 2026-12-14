@@ -1,0 +1,4 @@
+# VetTV Retro OS: default cursor theme for new accounts (directory name under
+# /usr/share/icons). Users can change it in System Settings.
+[Mouse]
+cursorTheme=VetTV-cursors

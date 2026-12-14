@@ -1,3 +1,6 @@
+# The kickstart ref below (:latest) is the manual build-disk default.
+# release.yml rewrites it to :stable (the QA-passed release channel) before
+# building the 1.0 ISO, so installed machines track stable, never daily builds.
 [customizations.installer.kickstart]
 contents = """
 %post

@@ -7,6 +7,9 @@ set -e
 APP=$DOSBOX_X_APP; VER=$DOSBOX_X_VER; COMMIT=$DOSBOX_X_COMMIT
 case "$COMMIT" in "") echo "vettv-dosbox-x: COMMIT not pinned, refusing to install" >&2; exit 1;; esac
 [ -e /var/lib/vettv/dosbox-x-flatpak.done ] && exit 0
+# Offline first boot is normal (Wi-Fi is joined after the wizard). Fail fast
+# with a clear log line; the service retries every five minutes.
+getent hosts dl.flathub.org >/dev/null 2>&1 || { echo "vettv-dosbox-x: dl.flathub.org does not resolve (offline?); will retry" >&2; exit 1; }
 flatpak remote-add --system --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
 flatpak install --system -y --noninteractive flathub $APP
 flatpak update --system -y --noninteractive --commit=$COMMIT $APP
@@ -21,7 +24,8 @@ flatpak mask --system $RT
 got=$(flatpak info --system --show-commit $RT)
 [ "$got" = "$RTC" ] || { echo "vettv-dosbox-x: runtime commit $got != pinned $RTC" >&2; exit 1; }
 # Game folders: grant read-only access to the h2h game mount (QA must verify sandbox access).
-flatpak override --system --filesystem=/srv/games:ro --filesystem=~/games:ro \
+# ~/Games matches the /etc/skel folder every new account gets (case counts).
+flatpak override --system --filesystem=/srv/games:ro --filesystem=~/Games:ro \
   --filesystem=/opt/vettv-h2h:ro --filesystem=~/.local/state/vettv-h2h:create $APP
 # Shim so vetvdm-h2h.sh's default VETTV_DOSBOX path works unchanged on both distros.
 if [ ! -x /opt/dosbox-x/bin/dosbox-x ]; then

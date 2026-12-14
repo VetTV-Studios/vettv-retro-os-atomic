@@ -13,6 +13,16 @@ def jr(tag):
     try: return json.load(open(os.path.join(O, f"{tag}-result.json")))
     except Exception: return {}
 B1 = rd("BOOT1_TAG").strip() or "W1"
+# Expected aleph suffix comes from build.yml (VETTV_REV) in this checkout, so a
+# version bump needs no edit here. Falls back to any -vettv.N when unreadable.
+def expect_rev():
+    p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "workflows", "build.yml")
+    try:
+        m = re.search(r'VETTV_REV:\s*"(\d+)"', open(p).read())
+        return m.group(1) if m else ""
+    except OSError:
+        return ""
+REV = expect_rev()
 lines = []; bad = 0
 def chk(name, ok, ev):
     global bad
@@ -29,13 +39,13 @@ if not WIZ_ONLY:
         f"Finished x{bu.count('Finished bootloader-update')}, failed x{bu.count('Failed')}")
     for tag in (B1, "W2"):
         al = diag(tag, "01-aleph"); v = re.search(r'"version"\s*:\s*("[^"]*"|null)', al)
-        chk(f"aleph version ({tag})", bool(v) and v.group(1) not in ('null', '""') and "-vettv.5" in v.group(1), v.group(0) if v else "no aleph section")
+        chk(f"aleph version ({tag})", bool(v) and v.group(1) not in ('null', '""') and (f"-vettv.{REV}" in v.group(1) if REV else "-vettv." in v.group(1)), v.group(0) if v else "no aleph section")
         st = diag(tag, "21-bootupctl-status")
         chk(f"bootupctl status ({tag})", "(exit 0)" in st and "Aleph version" in st, " | ".join(l.strip() for l in st.splitlines()[1:6]))
         fl = diag(tag, "22-failed"); units = re.findall(r"^\W*(\S+\.(?:service|path|socket|timer|mount|automount|device|scope|slice|target|swap))\s", fl, re.M)
         # Offline wizard job has no NIC, so the first-boot Flatpak install cannot
-        # finish (Monday: run the override offline / stop the fail loop). Allow
-        # only that unit beyond the NVIDIA CDI pair; the online job still requires it to succeed.
+        # finish; the unit now retries every 5 minutes instead of failing hard.
+        # Allow only that unit beyond the NVIDIA CDI pair; the online job still requires it to succeed.
         other = [u for u in units if not u.startswith("nvidia-cdi-refresh") and u != "vettv-dosbox-x-flatpak.service"]
         chk(f"failed units ({tag})", bool(fl) and not other, ", ".join(units) or "0 units")
         ro = diag(tag, "23-rpm-ostree")

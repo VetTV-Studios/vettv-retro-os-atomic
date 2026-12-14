@@ -122,6 +122,15 @@ jobs:
           find . -name '*.raw.xz' -type f -exec sha256sum {} \; > SHA256SUMS-raw.txt
           cat SHA256SUMS-raw.txt
 
+      - name: Write ISO sha256
+        if: matrix.disk-type == 'anaconda-iso'
+        run: |
+          set -euo pipefail
+          cd "${{ steps.build.outputs.output-directory }}"
+          find . -name '*.iso' -type f -exec sha256sum {} \; > SHA256SUMS-iso.txt
+          test -s SHA256SUMS-iso.txt
+          cat SHA256SUMS-iso.txt
+
       - name: Upload disk images and Checksum to Job Artifacts
         if: inputs.upload-to-s3 != true && github.event_name != 'pull_request'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

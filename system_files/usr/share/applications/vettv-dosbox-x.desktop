@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=DOSBox-X (VetTV)
+GenericName=DOS emulator
+Comment=Run DOS and Windows 3.x software in DOSBox-X
+Exec=/usr/bin/flatpak run com.dosbox_x.DOSBox-X
+TryExec=/usr/bin/flatpak
+Icon=vettv-dosbox
+Terminal=false
+Categories=Game;Emulator;
+Keywords=dos;dosbox;retro;emulator;
+StartupNotify=true

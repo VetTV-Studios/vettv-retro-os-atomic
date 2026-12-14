@@ -3,8 +3,20 @@ Description=VetTV: install pinned DOSBox-X Flatpak (first boot)
 Wants=network-online.target
 After=network-online.target
 ConditionPathExists=!/var/lib/vettv/dosbox-x-flatpak.done
+# First boot may be offline (no cable, Wi-Fi not joined yet). Do not let the
+# start-limit kill the retry loop below; the done-file condition ends it.
+StartLimitIntervalSec=0
+
 [Service]
 Type=oneshot
 ExecStart=/usr/libexec/vettv/vettv-dosbox-x-flatpak
+# A Flathub install of the app plus runtime takes far longer than the default
+# start timeout on slow links.
+TimeoutStartSec=infinity
+# Offline or a Flathub hiccup exits nonzero, so systemd retries every five
+# minutes until the pinned install lands and the condition skips the unit.
+Restart=on-failure
+RestartSec=300
+
 [Install]
 WantedBy=multi-user.target

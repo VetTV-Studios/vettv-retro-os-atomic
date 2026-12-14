@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=My Games
+GenericName=Games folder
+Comment=Open your Games folder (bring your own legally owned games)
+Exec=/bin/sh -c "exec dolphin $HOME/Games"
+Icon=folder-games
+Terminal=false
+Categories=Game;
+Keywords=games;retro;dos;windows;
+StartupNotify=true

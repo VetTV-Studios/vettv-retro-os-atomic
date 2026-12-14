@@ -1,0 +1,254 @@
+---
+# VetTV Retro OS release: publish a QA-passed image digest as a versioned
+# GitHub Release (installer ISO + raw USB image + SHA256SUMS).
+#
+# Run this BY HAND only after qa-vm-full (mode=full) is ALL PASS on disks built
+# from the exact expected-digest. See docs/RELEASING.md for the full runbook.
+# This workflow never builds a new image; it retags the QA-passed digest to
+# :<version> and :stable, rebuilds disks from :stable (digest-verified), and
+# refuses to run twice for the same version.
+#
+# GitHub caps release assets at 2 GiB, so files over 1900 MiB are split into
+# <name>.part-aa, .part-ab, ... Rejoin with: cat name.part-* > name
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "release version, no leading v (must match build_files/VERSION)"
+        required: true
+        default: "1.0.0"
+      expected-digest:
+        description: "QA-passed image digest (sha256:...)"
+        required: true
+      qa-run:
+        description: "qa-vm-full run id that passed on this digest (linked in notes)"
+        required: false
+        default: ""
+
+env:
+  IMAGE_NAME: "vettv-retro-os"
+  IMAGE_REGISTRY: "ghcr.io/${{ github.repository_owner }}"
+  BIB_IMAGE: "quay.io/centos-bootc/bootc-image-builder:latest"
+  # Keep in sync with the Bazzite base (rpm -E %fedora); see build-disk.yml.
+  FEDORA_MAJOR: "45"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ inputs.version }}
+  cancel-in-progress: false
+
+jobs:
+  verify-and-retag:
+    name: Verify digest and retag stable
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Check version, digest shape, and that the release is new
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          VER_FILE=$(tr -d '[:space:]' < build_files/VERSION)
+          echo "build_files/VERSION=${VER_FILE} input=${{ inputs.version }}"
+          [ "$VER_FILE" = "${{ inputs.version }}" ] || { echo "VERSION MISMATCH: bump build_files/VERSION first"; exit 1; }
+          case "${{ inputs.expected-digest }}" in
+            sha256:*) ;;
+            *) echo "expected-digest must start with sha256:"; exit 1;;
+          esac
+          if gh release view "v${{ inputs.version }}" >/dev/null 2>&1; then
+            echo "release v${{ inputs.version }} already exists; refusing to overwrite"
+            exit 1
+          fi
+
+      - name: Inspect the QA-passed digest
+        run: |
+          set -euo pipefail
+          echo "IMAGE_REGISTRY=${IMAGE_REGISTRY,,}" >> "${GITHUB_ENV}"
+          echo "IMAGE_NAME=${IMAGE_NAME,,}" >> "${GITHUB_ENV}"
+          command -v skopeo || { sudo apt-get update -q && sudo apt-get install -yq skopeo; }
+          skopeo inspect --no-tags "docker://${IMAGE_REGISTRY,,}/${IMAGE_NAME,,}@${{ inputs.expected-digest }}" | jq '{Digest, Labels}'
+          v=$(skopeo inspect --no-tags "docker://${IMAGE_REGISTRY,,}/${IMAGE_NAME,,}@${{ inputs.expected-digest }}" | jq -r '.Labels["org.opencontainers.image.version"] // ""')
+          case "$v" in ""|null) echo "NO org.opencontainers.image.version LABEL"; exit 1;; esac
+          echo "version label: $v"
+
+      - name: Retag digest as version and stable
+        run: |
+          set -euo pipefail
+          SRC="docker://${IMAGE_REGISTRY}/${IMAGE_NAME}@${{ inputs.expected-digest }}"
+          echo "${{ secrets.GITHUB_TOKEN }}" | skopeo login ghcr.io -u "${{ github.actor }}" --password-stdin
+          skopeo copy --all "$SRC" "docker://${IMAGE_REGISTRY}/${IMAGE_NAME}:${{ inputs.version }}"
+          skopeo copy --all "$SRC" "docker://${IMAGE_REGISTRY}/${IMAGE_NAME}:stable"
+          for tag in "${{ inputs.version }}" stable; do
+            got=$(skopeo inspect --no-tags "docker://${IMAGE_REGISTRY}/${IMAGE_NAME}:${tag}" | jq -r .Digest)
+            echo ":${tag} = ${got}"
+            [ "$got" = "${{ inputs.expected-digest }}" ] || { echo "DIGEST MISMATCH on :${tag}"; exit 1; }
+          done
+
+  build-disks:
+    name: Build release disk (${{ matrix.disk-type }})
+    needs: verify-and-retag
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        disk-type: ["anaconda-iso", "raw"]
+    permissions:
+      contents: read
+      packages: read
+      id-token: write
+    steps:
+      - name: Prepare environment
+        run: |
+          echo "IMAGE_REGISTRY=${IMAGE_REGISTRY,,}" >> "${GITHUB_ENV}"
+          echo "IMAGE_NAME=${IMAGE_NAME,,}" >> "${GITHUB_ENV}"
+          echo "USER_UID=$(id -u)" >> "${GITHUB_ENV}"
+          echo "USER_GID=$(id -g)" >> "${GITHUB_ENV}"
+
+      - name: Maximize build space
+        uses: ublue-os/remove-unwanted-software@695eb75bc387dbcd9685a8e72d23439d8686cba6
+        with:
+          remove-codeql: true
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Verify :stable is still the QA-passed digest
+        run: |
+          set -euo pipefail
+          command -v skopeo || { sudo apt-get update -q && sudo apt-get install -yq skopeo; }
+          got=$(skopeo inspect --no-tags "docker://${IMAGE_REGISTRY}/${IMAGE_NAME}:stable" | jq -r .Digest)
+          echo ":stable = ${got} (expected ${{ inputs.expected-digest }})"
+          [ "$got" = "${{ inputs.expected-digest }}" ] || { echo "DIGEST MISMATCH"; exit 1; }
+
+      - name: Pin the ISO kickstart to the stable channel
+        if: matrix.disk-type == 'anaconda-iso'
+        run: |
+          set -euo pipefail
+          sed 's|vettv-retro-os:latest|vettv-retro-os:stable|' disk_config/iso-kde.toml > disk_config/iso-kde-stable.toml
+          grep -q 'vettv-retro-os:stable' disk_config/iso-kde-stable.toml
+          ! grep -q 'vettv-retro-os:latest' disk_config/iso-kde-stable.toml
+          cat disk_config/iso-kde-stable.toml
+
+      - name: Build disk image
+        id: build
+        uses: osbuild/bootc-image-builder-action@8661cd3832544ad68c12dcde8681b13ab0f56a8d # main
+        with:
+          builder-image: ${{ env.BIB_IMAGE }}
+          config-file: ${{ matrix.disk-type == 'anaconda-iso' && './disk_config/iso-kde-stable.toml' || './disk_config/disk.toml' }}
+          image: ${{ env.IMAGE_REGISTRY }}/${{ env.IMAGE_NAME }}:stable
+          chown: ${{ env.USER_UID }}:${{ env.USER_GID }}
+          types: ${{ matrix.disk-type }}
+          rootfs: btrfs
+          additional-args: >-
+            --use-librepo=True${{ matrix.disk-type == 'anaconda-iso' && format(' --force-repo=https://dl.fedoraproject.org/pub/fedora/linux/releases/{0}/Everything/x86_64/os/ --force-repo=https://dl.fedoraproject.org/pub/fedora/linux/updates/{0}/Everything/x86_64/', env.FEDORA_MAJOR) || '' }}
+
+      - name: Compress raw disk
+        if: matrix.disk-type == 'raw'
+        run: |
+          set -euo pipefail
+          cd "${{ steps.build.outputs.output-directory }}"
+          RAW=$(find . -name '*.raw' -type f | head -1)
+          test -n "$RAW"
+          xz -T0 -6 "$RAW"
+
+      - name: Upload disk artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vettv-retro-os-${{ inputs.version }}-${{ matrix.disk-type }}
+          path: ${{ steps.build.outputs.output-directory }}
+          if-no-files-found: error
+          retention-days: 90
+          compression-level: 0
+
+  publish:
+    name: Publish GitHub Release
+    needs: build-disks
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Download this run's disk artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p rel
+          gh run download "${{ github.run_id }}" -n "vettv-retro-os-${{ inputs.version }}-anaconda-iso" -D rel/iso
+          gh run download "${{ github.run_id }}" -n "vettv-retro-os-${{ inputs.version }}-raw" -D rel/raw
+          find rel -type f | sort
+
+      - name: Name files, checksum, split over-size assets
+        run: |
+          set -euo pipefail
+          V="${{ inputs.version }}"
+          mkdir -p out
+          ISO=$(find rel/iso -name '*.iso' -type f | head -1)
+          RAW=$(find rel/raw -name '*.raw.xz' -type f | head -1)
+          test -n "$ISO" && test -n "$RAW"
+          cp "$ISO" "out/vettv-retro-os-${V}-x86_64.iso"
+          cp "$RAW" "out/vettv-retro-os-${V}-x86_64.raw.xz"
+          (cd out && sha256sum "vettv-retro-os-${V}-x86_64.iso" "vettv-retro-os-${V}-x86_64.raw.xz" > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          # GitHub release assets cap at 2 GiB. Split anything over 1900 MiB.
+          LIMIT=$((1900 * 1024 * 1024))
+          for f in "out/vettv-retro-os-${V}-x86_64.iso" "out/vettv-retro-os-${V}-x86_64.raw.xz"; do
+            sz=$(stat -c %s "$f")
+            if [ "$sz" -gt "$LIMIT" ]; then
+              echo "$f is $sz bytes; splitting"
+              split -b 1900M -d -a 2 "$f" "${f}.part-"
+              rm "$f"
+            fi
+          done
+          TwoGiB=$((2 * 1024 * 1024 * 1024))
+          for f in out/*; do
+            sz=$(stat -c %s "$f")
+            [ "$sz" -lt "$TwoGiB" ] || { echo "ASSET TOO BIG: $f ($sz)"; exit 1; }
+          done
+          ls -lh out/
+
+      - name: Write release notes
+        run: |
+          set -euo pipefail
+          V="${{ inputs.version }}"
+          {
+            echo "VetTV Retro OS ${V} - retro PC gaming (DOS, Windows 3.x/98/2000) on KDE Plasma."
+            echo
+            echo "Image: ghcr.io/vettv-studios/vettv-retro-os@${{ inputs.expected-digest }}"
+            echo "Tags: :${V} and :stable point at this digest. QA gate run: ${{ inputs.qa-run }}"
+            echo
+            echo "## Install"
+            echo "- ISO: write to USB (Fedora Media Writer, or Rufus in dd mode), boot, and install."
+            echo "- Raw: decompress the .raw.xz and write it to a 32 GB or larger USB/SSD, then boot it."
+            echo "- First boot creates your account, grows to fill the disk, and installs DOSBox-X."
+            echo "  Connect to the internet once so DOSBox-X can install."
+            echo "- Files ending .part-00, .part-01, ... are one file split for download:"
+            echo "  rejoin with \`cat vettv-retro-os-${V}-x86_64.iso.part-* > vettv-retro-os-${V}-x86_64.iso\`."
+            echo "- Verify downloads with \`sha256sum -c SHA256SUMS.txt\` before flashing."
+            echo
+            echo "No games, ROMs, BIOS files or Microsoft system files are included."
+            echo "Bring your own legally owned software."
+            echo
+            sed -n "/^## \\[${V}\\]/,/^## \\[/p" CHANGELOG.md | sed '$d' || true
+          } > notes.md
+          cat notes.md
+
+      - name: Create release and upload assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create "v${{ inputs.version }}" \
+            --title "VetTV Retro OS ${{ inputs.version }}" \
+            --notes-file notes.md \
+            --target "${{ github.sha }}"
+          gh release upload "v${{ inputs.version }}" out/* --clobber
+          gh release view "v${{ inputs.version }}" --json url,tagName,assets --jq '{url, tagName, assets: [.assets[].name]}'
