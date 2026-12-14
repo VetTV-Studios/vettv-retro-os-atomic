@@ -1,0 +1,11 @@
+# VetTV Retro OS: system-wide KDE defaults for new accounts.
+# Users can change every one of these in System Settings; nothing is locked.
+[General]
+# Breeze Dark stays the widget and window style for 1.0. The VetTV window
+# buttons under /usr/share/themes/VetTV-Retro-OS wait for the full theme fork.
+
+[Icons]
+Theme=VetTV
+
+[Sounds]
+Theme=VetTV

@@ -29,22 +29,32 @@ test -f /usr/lib/systemd/system/plasma-setup.service
 test ! -e /etc/plasma-setup-done
 
 ### os-release (Fedora/uBlue name replaced; upstream license notices kept under /usr/share/licenses)
+# Product version lives in build_files/VERSION (single source; /ctx/VERSION at build time).
+# VERSION_ID stays the Fedora release: bootc-image-builder looks up installer repos
+# by ID-VERSION_ID, and Fedora tooling expects the Fedora number there.
+VETTV_VERSION="$(cat /ctx/VERSION 2>/dev/null || echo 1.0.0)"
 FEDORA_VER="$(rpm -E %fedora)"
 cat > /usr/lib/os-release <<EOF
 NAME="VetTV Retro OS"
-PRETTY_NAME="VetTV Retro OS ${FEDORA_VER} (Bazzite / Universal Blue base)"
+PRETTY_NAME="VetTV Retro OS ${VETTV_VERSION}"
 ID=vettv-retro-os
 ID_LIKE="fedora"
+VERSION="${VETTV_VERSION} (Fedora ${FEDORA_VER} base)"
 VERSION_ID="${FEDORA_VER}"
+VERSION_CODENAME=""
 VARIANT="KDE Plasma"
 VARIANT_ID=kde
 PLATFORM_ID="platform:f${FEDORA_VER}"
+IMAGE_ID="vettv-retro-os"
+IMAGE_VERSION="${VETTV_VERSION}"
 ANSI_COLOR="0;36"
 LOGO=vettv-mark
 HOME_URL="https://vettvretro.com/"
+SUPPORT_URL="https://github.com/VetTV-Studios/vettv-retro-os-atomic/issues"
+BUG_REPORT_URL="https://github.com/VetTV-Studios/vettv-retro-os-atomic/issues"
 DEFAULT_HOSTNAME="vettv-retro-os"
 EOF
-echo "VetTV Retro OS ${FEDORA_VER}" > /etc/vettv-release
+echo "VetTV Retro OS ${VETTV_VERSION}" > /etc/vettv-release
 
 ### Theme defaults
 plymouth-set-default-theme vettv-retro-os

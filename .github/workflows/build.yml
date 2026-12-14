@@ -16,7 +16,7 @@ on:
 env:
   IMAGE_REGISTRY: "ghcr.io/${{ github.repository_owner }}"  # do not edit
   # Our image version = <base org.opencontainers.image.version>-vettv.<VETTV_REV>
-  VETTV_REV: "5"
+  VETTV_REV: "6"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref || github.run_id }}-${{ inputs.brand_name}}-${{ inputs.stream_name }}
@@ -25,7 +25,10 @@ concurrency:
 jobs:
   build_push:
     name: Build and push image
-    runs-on: ubuntu-26.04
+    # ubuntu-24.04 matches build-disk.yml and the QA gates (was: preview 26.04).
+    # Note: the 2026-12-05.. daily-build failures were a GitHub billing lock
+    # ("account is locked due to a billing issue", job never assigned), not YAML.
+    runs-on: ubuntu-24.04
 
     permissions:
       contents: read
