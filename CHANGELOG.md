@@ -12,9 +12,11 @@ First stable release. Image revision `-vettv.6` on the pinned Bazzite base.
   ISO and the raw USB image into a GitHub Release with `SHA256SUMS.txt`.
   Installed machines track the `stable` channel, so daily `latest` builds
   never reach 1.0 users by surprise.
-- CI fix: the image build had failed since 2026-12-05 because the
-  `ubuntu-26.04` runner label disappeared. It now runs on `ubuntu-24.04`,
-  so daily images build again.
+- CI diagnosis: daily image builds failed from 2026-12-05 because the
+  GitHub account was locked for billing (jobs were never assigned a
+  runner). No repo change fixes that; the org owner clears it under
+  GitHub billing settings. The build now also runs on `ubuntu-24.04`
+  to match the disk and QA workflows instead of the preview label.
 - Desktop: VetTV icons, cursors and sounds are now the defaults for new
   accounts, because before they shipped but never switched on. New
   accounts also get a `~/Games` folder and DOSBox-X and My Games menu

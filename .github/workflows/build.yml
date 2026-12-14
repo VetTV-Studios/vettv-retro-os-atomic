@@ -25,8 +25,9 @@ concurrency:
 jobs:
   build_push:
     name: Build and push image
-    # ubuntu-26.04 runner label disappeared 2026-12-05 (jobs failed in 2 s with
-    # no runner assigned). ubuntu-24.04 matches build-disk.yml and the QA gates.
+    # ubuntu-24.04 matches build-disk.yml and the QA gates (was: preview 26.04).
+    # Note: the 2026-12-05.. daily-build failures were a GitHub billing lock
+    # ("account is locked due to a billing issue", job never assigned), not YAML.
     runs-on: ubuntu-24.04
 
     permissions:
